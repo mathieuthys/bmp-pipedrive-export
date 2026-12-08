@@ -7,7 +7,7 @@
 // Credentials come only from environment variables (GitHub Actions environment secrets or a local shell):
 //   PIPEDRIVE_API_TOKEN       Pipedrive personal API token of the exporting user (an administrator)
 //   PIPEDRIVE_COMPANY_DOMAIN  e.g. buymarbellaproperty  (https://<domain>.pipedrive.com)
-//   STAGING_SUPABASE_URL      https://<staging-ref>.supabase.co   (refused if it is the production BMP project)
+//   STAGING_SUPABASE_URL      https://nvvncgshfjjlphfxjvxq.supabase.co   (the only accepted value; every other project is refused)
 //   STAGING_SERVICE_ROLE_KEY  service_role key of the STAGING project
 // Mail: --mail-scope customer (default: only threads linked to Pipedrive records or exported persons) | all; --include-drafts.
 // Usage: node exporter.mjs --mode sample [--sample 5]   |   node exporter.mjs --mode full   |   node exporter.mjs --reconcile <run id>
@@ -16,6 +16,9 @@ import { createHash } from 'node:crypto';
 export const VERSION = 'pd-staging-export 1.1.0';
 // The production BMP Supabase project. The exporter refuses to write there.
 export const PRODUCTION_PROJECT_REFS = ['wmhfpubkuypixomdjxbz'];  // supabase/config.toml project_id
+// The ONLY project the exporter may write to: bmp-pipedrive-staging (West EU, Ireland). Every other project is refused.
+export const STAGING_PROJECT_REF = 'nvvncgshfjjlphfxjvxq';
+export const STAGING_HOST = `${STAGING_PROJECT_REF}.supabase.co`;
 
 const RECORD_SEGMENTS = [
   // configuration and users
@@ -64,11 +67,16 @@ export function makeRedactor(secrets) {
 export function checkConfig(env) {
   const missing = ['PIPEDRIVE_API_TOKEN', 'PIPEDRIVE_COMPANY_DOMAIN', 'STAGING_SUPABASE_URL', 'STAGING_SERVICE_ROLE_KEY'].filter(k => !env[k]);
   if (missing.length) throw new Error('Missing settings: ' + missing.join(', ') + ' (set them as secrets, never in files or chat)');
-  const url = new URL(env.STAGING_SUPABASE_URL);
-  if (url.protocol !== 'https:' && !/^(127\.0\.0\.1|localhost)$/.test(url.hostname)) throw new Error('STAGING_SUPABASE_URL must use https');
+  let url;
+  try { url = new URL(env.STAGING_SUPABASE_URL); } catch { throw new Error('Refusing: STAGING_SUPABASE_URL is not a valid URL'); }
   if (PRODUCTION_PROJECT_REFS.some(ref => url.hostname.includes(ref)) || /buymarbellaproperty/i.test(url.hostname))
     throw new Error('Refusing: STAGING_SUPABASE_URL is the production BMP project');
-  // A legacy service key is a JWT naming its project: it must be a service_role key of the same, non-production project.
+  // Allow-list, not deny-list: exactly https://nvvncgshfjjlphfxjvxq.supabase.co, no other host, port, credentials or path.
+  if (url.protocol !== 'https:') throw new Error('Refusing: STAGING_SUPABASE_URL must use https');
+  if (url.hostname.toLowerCase() !== STAGING_HOST || url.port !== '' || url.username !== '' || url.password !== ''
+      || !['', '/'].includes(url.pathname) || url.search !== '' || url.hash !== '')
+    throw new Error(`Refusing: STAGING_SUPABASE_URL must be exactly https://${STAGING_HOST} (staging project only)`);
+  // A legacy service key is a JWT naming its project: it must be a service_role key of the staging project itself.
   const parts = String(env.STAGING_SERVICE_ROLE_KEY).split('.');
   if (parts.length === 3) {
     let claims = null;
@@ -76,8 +84,7 @@ export function checkConfig(env) {
     if (claims) {
       if (claims.role !== 'service_role') throw new Error('STAGING_SERVICE_ROLE_KEY is not a service_role key');
       if (PRODUCTION_PROJECT_REFS.includes(claims.ref)) throw new Error('Refusing: STAGING_SERVICE_ROLE_KEY belongs to the production BMP project');
-      const hostRef = url.hostname.endsWith('.supabase.co') ? url.hostname.split('.')[0] : null;
-      if (hostRef && claims.ref && claims.ref !== hostRef) throw new Error('STAGING_SERVICE_ROLE_KEY belongs to a different project than STAGING_SUPABASE_URL');
+      if (claims.ref !== STAGING_PROJECT_REF) throw new Error('Refusing: STAGING_SERVICE_ROLE_KEY belongs to a different project than the staging project');
     }
   }
   if (!/^[a-z0-9-]+$/i.test(env.PIPEDRIVE_COMPANY_DOMAIN)) throw new Error('PIPEDRIVE_COMPANY_DOMAIN must be the bare company name');
