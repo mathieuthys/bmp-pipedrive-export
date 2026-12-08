@@ -56,6 +56,15 @@ env:
 jobs:
   checks:
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -65,6 +74,13 @@ jobs:
           node --test --test-reporter=tap staging/pipedrive-export/exporter.test.mjs staging/pipedrive-export/preflight.test.mjs staging/pipedrive-export/workflow.test.mjs > tap.txt || true
           grep -E '^# (pass|fail)' tap.txt
           grep -q '^# fail 0' tap.txt
+      - name: Staging schema tests (disposable PostgreSQL)
+        env:
+          PGHOST: localhost
+          PGPORT: '5432'
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: bash staging/pipedrive-export/schema.test.sh
       - name: Check the request
         if: github.event_name == 'workflow_dispatch'
         env:
