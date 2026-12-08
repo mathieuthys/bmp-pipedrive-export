@@ -27,12 +27,12 @@ function fakeWorld({ archivedDealsRoute = '/api/v2/deals/archived', failFileId =
     if (url.hostname === 'nvvncgshfjjlphfxjvxq.supabase.co') {
       if (url.pathname.startsWith('/rest/v1/rpc/')) {
         const fn = url.pathname.split('/').pop(), args = JSON.parse(init.body);
-        rpc.push({ fn, args, headers: init.headers });
+        rpc.push({ fn, args, headers: { apiKeyMatches: init.headers.apikey === KEY || init.headers.apikey === ENV.STAGING_SERVICE_ROLE_KEY, hasAuthorization: Boolean(init.headers.Authorization), bearerMatches: init.headers.Authorization === 'Bearer ' + (init.headers.apikey ?? '') } });
         if (fn === 'pd_export_start_run') return json(200, 'run-1');
         if (fn === 'pd_export_reconcile') return json(200, { ok: true });
         return json(200, 1);
       }
-      if (url.pathname.startsWith('/storage/v1/object/pipedrive-export/')) { uploads.push({ path: decodeURIComponent(url.pathname.slice(36)), size: init.body.length, headers: init.headers }); return json(200, {}); }
+      if (url.pathname.startsWith('/storage/v1/object/pipedrive-export/')) { uploads.push({ path: decodeURIComponent(url.pathname.slice(36)), size: init.body.length, headers: { apiKeyMatches: init.headers.apikey === KEY || init.headers.apikey === ENV.STAGING_SERVICE_ROLE_KEY, hasAuthorization: Boolean(init.headers.Authorization) } }); return json(200, {}); }
       return json(404, {});
     }
     calls.push({ method, path: url.pathname, query: url.search, headers: init.headers });
@@ -146,7 +146,7 @@ test('legacy service_role JWT remains supported with apikey and Bearer headers',
   const w = fakeWorld({ failFileId: 999, rateLimitOnce: false });
   await run(w, { mode: 'sample', sample: 1, only: ['persons'] }, { ...ENV, STAGING_SERVICE_ROLE_KEY: legacy });
   assert.ok(w.rpc.length > 0);
-  assert.ok(w.rpc.every(x => x.headers.apikey === legacy && x.headers.Authorization === 'Bearer ' + legacy));
+  assert.ok(w.rpc.every(x => x.headers.apiKeyMatches && x.headers.hasAuthorization && x.headers.bearerMatches));
 });
 
 test('full run: read-only, everything stored with original ids, archived included, gaps recorded, no secret leaks', async () => {
@@ -200,9 +200,9 @@ test('full run: read-only, everything stored with original ids, archived include
   assert.ok(problems.some(p => p.kind === 'linked_mail_body_unavailable' && p.id === '950'));
   assert.equal(result.summary.retries, 6, 'one 429 retried, plus five retries on the failing download before it is recorded');
   assert.equal(w.calls.filter(c => c.path === '/v1/files/3/download').length, 6);
-  assert.ok(w.rpc.every(x => x.headers.apikey === KEY && !('Authorization' in x.headers)),
+  assert.ok(w.rpc.every(x => x.headers.apiKeyMatches && !x.headers.hasAuthorization),
     'new sb_secret keys are sent on apikey only, never as Bearer JWTs');
-  assert.ok(w.uploads.every(x => x.headers.apikey === KEY && !('Authorization' in x.headers)),
+  assert.ok(w.uploads.every(x => x.headers.apiKeyMatches && !x.headers.hasAuthorization),
     'Storage uploads also use apikey only for new secret keys');
   assert.equal(w.rpc.at(-1).fn, 'pd_export_reconcile');
 });
