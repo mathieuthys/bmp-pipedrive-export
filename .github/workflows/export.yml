@@ -1,0 +1,123 @@
+name: Pipedrive staging export
+
+# Lives ONLY in the dedicated export repository (copied there as .github/workflows/export.yml), never in the BMP
+# website repository, so export secrets are never available to website workflows, website collaborators or bots.
+# Started by hand: Actions > Pipedrive staging export > Run workflow (branch: pipedrive-export).
+# Mode verify runs only the tests and the preflight (which prints the environment as GitHub reports it): no secret, no export.
+# Order of gates: input checks and tests (no secrets) > preflight (repo, branch, owner, environment reviewer and
+# branch rule; fails closed) > reviewer approval of the "pipedrive-staging" environment > export (secrets released).
+# Output: run id and status only. Counts and reconciliation stay in the staging database.
+
+on:
+  push:
+    branches: [pipedrive-export]
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'verify (checks and preflight only, no secrets, no export), sample, full, reconcile or retention'
+        required: true
+        default: verify
+        type: choice
+        options: [verify, sample, full, reconcile, retention]
+      sample_size:
+        description: 'Sample: records per list (1 to 25)'
+        required: false
+        default: '5'
+      run_id:
+        description: 'Reconcile: the run id'
+        required: false
+      confirm_full:
+        description: 'Full run: type EXPORT EVERYTHING'
+        required: false
+      mail_scope:
+        description: 'customer (default: only mail linked to Pipedrive records or exported people) or all'
+        required: false
+        default: customer
+        type: choice
+        options: [customer, all]
+      include_drafts:
+        description: 'Also read the drafts folder (off by default)'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: pipedrive-staging-export
+  cancel-in-progress: false
+
+env:
+  EXPORT_BRANCH: pipedrive-export
+  EXPORT_ENVIRONMENT: pipedrive-staging
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Tests (simulated Pipedrive and Supabase, no secrets)
+        run: |
+          node --test --test-reporter=tap staging/pipedrive-export/exporter.test.mjs staging/pipedrive-export/preflight.test.mjs staging/pipedrive-export/workflow.test.mjs > tap.txt || true
+          grep -E '^# (pass|fail)' tap.txt
+          grep -q '^# fail 0' tap.txt
+      - name: Check the request
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          MODE: ${{ inputs.mode }}
+          SIZE: ${{ inputs.sample_size }}
+          RUN_ID: ${{ inputs.run_id }}
+          CONFIRM: ${{ inputs.confirm_full }}
+          SCOPE: ${{ inputs.mail_scope }}
+        run: |
+          case "$MODE" in
+            verify) ;;
+            sample) [[ "$SIZE" =~ ^[0-9]+$ ]] && [ "$SIZE" -ge 1 ] && [ "$SIZE" -le 25 ] || { echo "sample_size must be 1 to 25"; exit 1; } ;;
+            full) [ "$CONFIRM" = "EXPORT EVERYTHING" ] || { echo "A full run needs confirm_full = EXPORT EVERYTHING"; exit 1; } ;;
+            reconcile) [[ "$RUN_ID" =~ ^[0-9a-f-]{36}$ ]] || { echo "reconcile needs a run id"; exit 1; } ;;
+            retention) ;;
+            *) echo "unknown mode"; exit 1 ;;
+          esac
+          if [ "$SCOPE" = all ] && [ "$MODE" = full ] && [ "$CONFIRM" != "EXPORT EVERYTHING" ]; then exit 1; fi
+          echo "request ok: $MODE, mail scope $SCOPE"
+      - name: Preflight (fails closed)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node staging/pipedrive-export/preflight.mjs
+
+  export:
+    needs: checks
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/pipedrive-export' && inputs.mode != 'verify'
+    runs-on: ubuntu-24.04
+    environment: pipedrive-staging
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '22' }
+      - name: Run
+        env:
+          PIPEDRIVE_API_TOKEN: ${{ secrets.PIPEDRIVE_API_TOKEN }}
+          PIPEDRIVE_COMPANY_DOMAIN: ${{ secrets.PIPEDRIVE_COMPANY_DOMAIN }}
+          STAGING_SUPABASE_URL: ${{ secrets.STAGING_SUPABASE_URL }}
+          STAGING_SERVICE_ROLE_KEY: ${{ secrets.STAGING_SERVICE_ROLE_KEY }}
+          EXPORT_QUIET: '1'
+          MODE: ${{ inputs.mode }}
+          SIZE: ${{ inputs.sample_size }}
+          RUN_ID: ${{ inputs.run_id }}
+          SCOPE: ${{ inputs.mail_scope }}
+          DRAFTS: ${{ inputs.include_drafts }}
+        run: |
+          x=staging/pipedrive-export/exporter.mjs
+          extra="--mail-scope $SCOPE"; [ "$DRAFTS" = true ] && extra="$extra --include-drafts"
+          case "$MODE" in
+            sample) node $x --mode sample --sample "$SIZE" $extra ;;
+            full) node $x --mode full $extra ;;
+            reconcile) node $x --reconcile "$RUN_ID" > /dev/null && echo "reconciliation ready in staging: select public.pd_export_reconcile('$RUN_ID');" ;;
+            retention) node $x --retention ;;
+          esac
