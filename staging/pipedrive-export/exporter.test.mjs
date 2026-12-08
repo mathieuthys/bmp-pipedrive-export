@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createExporter, checkConfig, makeRedactor, sha256 } from './exporter.mjs';
 
 const TOKEN = 'pd-token-THIS-MUST-NEVER-APPEAR-1234567890', KEY = 'service-key-THIS-MUST-NEVER-APPEAR-0987654321';
-const ENV = { PIPEDRIVE_API_TOKEN: TOKEN, PIPEDRIVE_COMPANY_DOMAIN: 'fictionalco', STAGING_SUPABASE_URL: 'https://stagingref.supabase.co', STAGING_SERVICE_ROLE_KEY: KEY };
+const ENV = { PIPEDRIVE_API_TOKEN: TOKEN, PIPEDRIVE_COMPANY_DOMAIN: 'fictionalco', STAGING_SUPABASE_URL: 'https://nvvncgshfjjlphfxjvxq.supabase.co', STAGING_SERVICE_ROLE_KEY: KEY };
 
 function fakeWorld({ archivedDealsRoute = '/api/v2/deals/archived', failFileId = 3, rateLimitOnce = true, admin = true } = {}) {
   const calls = [], rpc = [], uploads = [];
@@ -24,7 +24,7 @@ function fakeWorld({ archivedDealsRoute = '/api/v2/deals/archived', failFileId =
   const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const fetch = async (input, init = {}) => {
     const url = new URL(String(input)), method = (init.method ?? 'GET').toUpperCase();
-    if (url.hostname === 'stagingref.supabase.co') {
+    if (url.hostname === 'nvvncgshfjjlphfxjvxq.supabase.co') {
       if (url.pathname.startsWith('/rest/v1/rpc/')) {
         const fn = url.pathname.split('/').pop(), args = JSON.parse(init.body);
         rpc.push({ fn, args });
@@ -83,16 +83,58 @@ const run = async (world, opts, env = ENV) => {
 test('configuration: secrets required, production project refused, http refused', () => {
   assert.throws(() => checkConfig({}), /Missing settings/);
   assert.throws(() => checkConfig({ ...ENV, STAGING_SUPABASE_URL: 'https://wmhfpubkuypixomdjxbz.supabase.co' }), /production BMP project/);
-  assert.throws(() => checkConfig({ ...ENV, STAGING_SUPABASE_URL: 'http://stagingref.supabase.co' }), /https/);
+  assert.throws(() => checkConfig({ ...ENV, STAGING_SUPABASE_URL: 'http://nvvncgshfjjlphfxjvxq.supabase.co' }), /https/);
   assert.throws(() => checkConfig({ ...ENV, PIPEDRIVE_COMPANY_DOMAIN: 'evil.com/x' }), /bare company name/);
   assert.throws(() => checkConfig({ ...ENV, STAGING_SUPABASE_URL: 'https://db.buymarbellaproperty.com' }), /production BMP project/);
   const jwt = claims => ['e30', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'sig'].join('.');
   assert.throws(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: jwt({ role: 'service_role', ref: 'wmhfpubkuypixomdjxbz' }) }), /production BMP project/);
   assert.throws(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: jwt({ role: 'service_role', ref: 'otherref' }) }), /different project/);
-  assert.throws(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: jwt({ role: 'anon', ref: 'stagingref' }) }), /not a service_role/);
-  assert.doesNotThrow(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: jwt({ role: 'service_role', ref: 'stagingref' }) }));
+  assert.throws(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: jwt({ role: 'service_role' }) }), /different project/);
+  assert.throws(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: jwt({ role: 'anon', ref: 'nvvncgshfjjlphfxjvxq' }) }), /not a service_role/);
+  assert.doesNotThrow(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: jwt({ role: 'service_role', ref: 'nvvncgshfjjlphfxjvxq' }) }));
   assert.doesNotThrow(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: 'sb_secret_abcdefghijklmnop' }));
   assert.equal(makeRedactor([TOKEN])(`error with ${TOKEN} inside`), 'error with [redacted] inside');
+});
+
+test('staging-only: exactly nvvncgshfjjlphfxjvxq is accepted, production and every other project are refused', () => {
+  const ok = u => assert.doesNotThrow(() => checkConfig({ ...ENV, STAGING_SUPABASE_URL: u }), u);
+  const no = (u, re) => assert.throws(() => checkConfig({ ...ENV, STAGING_SUPABASE_URL: u }), re, u);
+  ok('https://nvvncgshfjjlphfxjvxq.supabase.co');
+  ok('https://nvvncgshfjjlphfxjvxq.supabase.co/');
+  ok('https://NVVNCGSHFJJLPHFXJVXQ.supabase.co');
+  // production
+  no('https://wmhfpubkuypixomdjxbz.supabase.co', /production BMP project/);
+  no('https://nvvncgshfjjlphfxjvxq.wmhfpubkuypixomdjxbz.supabase.co', /production BMP project/);
+  no('https://api.buymarbellaproperty.com', /production BMP project/);
+  // every other project or host
+  for (const u of [
+    'https://abcdefghijklmnopqrst.supabase.co',
+    'https://nvvncgshfjjlphfxjvxa.supabase.co',
+    'https://nvvncgshfjjlphfxjvxq.supabase.co.evil.example',
+    'https://nvvncgshfjjlphfxjvxq.supabase.in',
+    'https://evil.nvvncgshfjjlphfxjvxq.supabase.co',
+    'https://xnvvncgshfjjlphfxjvxq.supabase.co',
+    'https://nvvncgshfjjlphfxjvxq.supabase.co:8443',
+    'https://user:pw@nvvncgshfjjlphfxjvxq.supabase.co',
+    'https://nvvncgshfjjlphfxjvxq.supabase.co/rest/v1',
+    'https://nvvncgshfjjlphfxjvxq.supabase.co/?x=1',
+    'https://localhost', 'https://127.0.0.1',
+  ]) no(u, /staging project only/);
+  no('http://nvvncgshfjjlphfxjvxq.supabase.co', /https/);
+  no('http://localhost:54321', /Refusing/);
+  no('not a url', /not a valid URL/);
+  // the service key must be for the staging project
+  const jwt = claims => ['e30', Buffer.from(JSON.stringify(claims)).toString('base64url'), 'sig'].join('.');
+  assert.throws(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: jwt({ role: 'service_role', ref: 'abcdefghijklmnopqrst' }) }), /different project/);
+  assert.doesNotThrow(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: jwt({ role: 'service_role', ref: 'nvvncgshfjjlphfxjvxq' }) }));
+});
+
+test('staging-only: a refused URL stops the exporter before any network call', async () => {
+  let calls = 0;
+  const fetch = async () => { calls++; throw new Error('must not be called'); };
+  for (const u of ['https://wmhfpubkuypixomdjxbz.supabase.co', 'https://abcdefghijklmnopqrst.supabase.co'])
+    assert.throws(() => createExporter({ ...ENV, STAGING_SUPABASE_URL: u }, { fetch, log: () => {}, sleep: async () => {} }), /Refusing/);
+  assert.equal(calls, 0);
 });
 
 test('full run: read-only, everything stored with original ids, archived included, gaps recorded, no secret leaks', async () => {
