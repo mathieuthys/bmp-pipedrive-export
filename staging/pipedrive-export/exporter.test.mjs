@@ -146,7 +146,7 @@ test('legacy service_role JWT remains supported with apikey and Bearer headers',
   const w = fakeWorld({ failFileId: 999, rateLimitOnce: false, expectedApiKey: legacy });
   await run(w, { mode: 'sample', sample: 1, only: ['persons'] }, { ...ENV, STAGING_SERVICE_ROLE_KEY: legacy });
   assert.ok(w.rpc.length > 0);
-  assert.ok(w.rpc.every(x => x.headers.apiKeyMatches && x.headers.hasAuthorization && x.headers.bearerMatches));
+  assert.deepEqual(w.rpc.map(x => x.headers), w.rpc.map(() => ({ apiKeyMatches: true, hasAuthorization: true, bearerMatches: true })));
 });
 
 test('full run: read-only, everything stored with original ids, archived included, gaps recorded, no secret leaks', async () => {
