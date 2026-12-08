@@ -119,18 +119,26 @@ export function createExporter(env, { fetch = globalThis.fetch, log = env.EXPORT
     }
   }
 
+  // Supabase's new opaque secret keys are sent on apikey only (they are not JWTs).
+  // Legacy service_role JWTs remain supported with both apikey and Authorization: Bearer.
+  function supabaseHeaders(extra = {}) {
+    const headers = { apikey: env.STAGING_SERVICE_ROLE_KEY, ...extra };
+    if (!env.STAGING_SERVICE_ROLE_KEY.startsWith('sb_secret_')) {
+      headers.Authorization = 'Bearer ' + env.STAGING_SERVICE_ROLE_KEY;
+    }
+    return headers;
+  }
+
   // Staging Supabase: RPC and Storage with the STAGING service role key.
   async function rpc(fn, args) {
-    const r = await fetch(`${sb}/rest/v1/rpc/${fn}`, { method: 'POST', headers: { apikey: env.STAGING_SERVICE_ROLE_KEY,
-      Authorization: 'Bearer ' + env.STAGING_SERVICE_ROLE_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+    const r = await fetch(`${sb}/rest/v1/rpc/${fn}`, { method: 'POST', headers: supabaseHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(args) });
     const text = await r.text();
     if (!r.ok) throw new Error(`staging ${fn} failed (${r.status}): ${redact(text.slice(0, 300))}`);
     return text ? JSON.parse(text) : null;
   }
   async function upload(path, bytes, type) {
     const r = await fetch(`${sb}/storage/v1/object/pipedrive-export/${path.split('/').map(encodeURIComponent).join('/')}`, { method: 'POST',
-      headers: { apikey: env.STAGING_SERVICE_ROLE_KEY, Authorization: 'Bearer ' + env.STAGING_SERVICE_ROLE_KEY, 'x-upsert': 'true',
-        'Content-Type': type || 'application/octet-stream' }, body: bytes });
+      headers: supabaseHeaders({ 'x-upsert': 'true', 'Content-Type': type || 'application/octet-stream' }), body: bytes });
     if (!r.ok) throw new Error(`storage upload failed (${r.status}): ${redact((await r.text()).slice(0, 200))}`);
   }
 
