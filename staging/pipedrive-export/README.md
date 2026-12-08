@@ -123,8 +123,10 @@ are two ways to get another agent's full history:
    - `PIPEDRIVE_API_TOKEN`: in Pipedrive, signed in as yourself (admin), from Personal preferences > API;
    - `PIPEDRIVE_COMPANY_DOMAIN`: the part before `.pipedrive.com`;
    - `STAGING_SUPABASE_URL`: from the staging project's Settings > API, Project URL;
-   - `STAGING_SERVICE_ROLE_KEY`: from the staging project's Settings > API, the service_role or secret key. Use the
-     staging project's key, never the production one.
+   - `STAGING_SERVICE_ROLE_KEY`: from the staging project's Settings > API Keys, use the staging project's
+     **Secret key** (`sb_secret_...`) or its legacy `service_role` JWT. Never use a publishable/`anon` key or a
+     production key. New `sb_secret_...` keys are sent on the `apikey` header only (not as `Authorization: Bearer`,
+     because they are not JWTs); legacy `service_role` JWTs use both headers.
 
 ## Verify the setup (no secrets, no export)
 
