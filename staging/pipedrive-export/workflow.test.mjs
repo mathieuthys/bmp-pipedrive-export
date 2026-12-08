@@ -22,6 +22,7 @@ test('export job: after checks, manual start only, export branch only, approval 
   assert.match(exportJob, /if: github\.event_name == 'workflow_dispatch' && github\.ref == 'refs\/heads\/pipedrive-export' && inputs\.mode != 'verify'/);
   assert.match(exportJob, /environment: pipedrive-staging/);
   assert.match(exportJob, /EXPORT_QUIET: '1'/);
+  assert.match(exportJob, /reconcile\) EXPORT_QUIET=0 node \$x --reconcile/, 'reconcile mode prints the aggregate JSON report');
 });
 
 test('preflight runs on every manual start before the export job; push runs tests only', () => {
