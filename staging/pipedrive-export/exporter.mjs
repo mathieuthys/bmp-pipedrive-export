@@ -76,16 +76,19 @@ export function checkConfig(env) {
   if (url.hostname.toLowerCase() !== STAGING_HOST || url.port !== '' || url.username !== '' || url.password !== ''
       || !['', '/'].includes(url.pathname) || url.search !== '' || url.hash !== '')
     throw new Error(`Refusing: STAGING_SUPABASE_URL must be exactly https://${STAGING_HOST} (staging project only)`);
-  // A legacy service key is a JWT naming its project: it must be a service_role key of the staging project itself.
-  const parts = String(env.STAGING_SERVICE_ROLE_KEY).split('.');
-  if (parts.length === 3) {
-    let claims = null;
-    try { claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString()); } catch { /* not a JWT: new-style secret key */ }
-    if (claims) {
-      if (claims.role !== 'service_role') throw new Error('STAGING_SERVICE_ROLE_KEY is not a service_role key');
-      if (PRODUCTION_PROJECT_REFS.includes(claims.ref)) throw new Error('Refusing: STAGING_SERVICE_ROLE_KEY belongs to the production BMP project');
-      if (claims.ref !== STAGING_PROJECT_REF) throw new Error('Refusing: STAGING_SERVICE_ROLE_KEY belongs to a different project than the staging project');
-    }
+  // Accept either the new opaque secret key or a legacy service_role JWT, never a publishable/anon key.
+  const serviceKey = String(env.STAGING_SERVICE_ROLE_KEY);
+  if (serviceKey.startsWith('sb_secret_')) {
+    // Opaque secret key: project ownership is enforced by Supabase when the key is used against the allow-listed URL.
+  } else {
+    const parts = serviceKey.split('.');
+    if (parts.length !== 3) throw new Error('STAGING_SERVICE_ROLE_KEY must be an sb_secret_ key or a legacy service_role JWT');
+    let claims;
+    try { claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString()); }
+    catch { throw new Error('STAGING_SERVICE_ROLE_KEY is not a valid service_role JWT'); }
+    if (claims.role !== 'service_role') throw new Error('STAGING_SERVICE_ROLE_KEY is not a service_role key');
+    if (PRODUCTION_PROJECT_REFS.includes(claims.ref)) throw new Error('Refusing: STAGING_SERVICE_ROLE_KEY belongs to the production BMP project');
+    if (claims.ref !== STAGING_PROJECT_REF) throw new Error('Refusing: STAGING_SERVICE_ROLE_KEY belongs to a different project than the staging project');
   }
   if (!/^[a-z0-9-]+$/i.test(env.PIPEDRIVE_COMPANY_DOMAIN)) throw new Error('PIPEDRIVE_COMPANY_DOMAIN must be the bare company name');
 }
