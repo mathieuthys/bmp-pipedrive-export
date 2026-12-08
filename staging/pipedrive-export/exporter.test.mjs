@@ -46,7 +46,8 @@ function fakeWorld({ archivedDealsRoute = '/api/v2/deals/archived', failFileId =
     if (p === '/v1/users/me') return json(200, { data: { id: 77, is_admin: admin } });
     if (p === '/api/v2/persons') return cursorPage(persons);
     if (p === '/api/v2/organizations') return cursorPage([{ id: 5, name: 'Fict Org' }]);
-    if (p === '/v1/leads') return offsetPage(q.archived_status === 'archived' ? leadsArchived : leadsActive);
+    if (p === '/v1/leads') return offsetPage(leadsActive);
+    if (p === '/v1/leads/archived') return offsetPage(leadsArchived);
     if (p === '/api/v2/deals' && !q.is_archived) return cursorPage(q.status === 'open' ? [{ id: 50, person_id: 100 }] : q.status === 'won' ? [{ id: 51, person_id: 101 }] : []);
     if (p === archivedDealsRoute) return cursorPage([{ id: 60, person_id: 103, is_archived: true }]);
     if (p === '/api/v2/activities') return cursorPage([{ id: 70, person_id: 100, deal_id: 50 }, { id: 71 }, { id: 72, lead_id: 'l-404' }]);
@@ -164,6 +165,11 @@ test('full run: read-only, everything stored with original ids, archived include
   const byEntity = e => recs.filter(r => r.entity === e);
   assert.equal(byEntity('persons').length, 7, 'all persons across pages (cursor pagination)');
   assert.deepEqual(byEntity('leads').map(r => r.id).sort(), ['l-1', 'l-2', 'l-9']);
+  assert.equal(byEntity('leads').length, 3, 'active and archived leads are fetched from separate API endpoints without overlap');
+  assert.ok(w.calls.some(x => x.path === '/v1/leads' && !new URLSearchParams(x.query).has('archived_status')),
+    'active leads endpoint is called without the deprecated archived_status parameter');
+  assert.ok(w.calls.some(x => x.path === '/v1/leads/archived'),
+    'archived leads are fetched through the dedicated archived endpoint');
   assert.equal(byEntity('leads').find(r => r.id === 'l-9').archived, true);
   assert.deepEqual(byEntity('deals').map(r => r.id).sort(), ['50', '51', '60']);
   assert.equal(byEntity('deals').find(r => r.id === '60').archived, true);
