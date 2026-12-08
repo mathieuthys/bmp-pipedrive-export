@@ -39,8 +39,8 @@ const RECORD_SEGMENTS = [
   { entity: 'persons', path: '/api/v2/persons', mode: 'cursor' },
   { entity: 'organizations', path: '/api/v2/organizations', mode: 'cursor' },
   // leads: active and archived
-  { entity: 'leads', segment: 'not_archived', path: '/v1/leads', mode: 'offset', params: { archived_status: 'not_archived' } },
-  { entity: 'leads', segment: 'archived', path: '/v1/leads', mode: 'offset', params: { archived_status: 'archived' }, archived: true },
+  { entity: 'leads', segment: 'not_archived', path: '/v1/leads', mode: 'offset' },
+  { entity: 'leads', segment: 'archived', path: '/v1/leads/archived', mode: 'offset', archived: true },
   // deals: every status, then archived through every documented route (the first that answers is used; the others are
   // recorded as unavailable), then deals deleted in the last 30 days
   { entity: 'deals', segment: 'open', path: '/api/v2/deals', mode: 'cursor', params: { status: 'open' } },
