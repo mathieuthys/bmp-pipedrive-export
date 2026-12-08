@@ -133,6 +133,6 @@ jobs:
           case "$MODE" in
             sample) node $x --mode sample --sample "$SIZE" $extra ;;
             full) node $x --mode full $extra ;;
-            reconcile) node $x --reconcile "$RUN_ID" > /dev/null && echo "reconciliation ready in staging: select public.pd_export_reconcile('$RUN_ID');" ;;
+            reconcile) EXPORT_QUIET=0 node $x --reconcile "$RUN_ID" ;;
             retention) node $x --retention ;;
           esac
