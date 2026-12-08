@@ -93,6 +93,9 @@ test('configuration: secrets required, production project refused, http refused'
   assert.throws(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: jwt({ role: 'anon', ref: 'nvvncgshfjjlphfxjvxq' }) }), /not a service_role/);
   assert.doesNotThrow(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: jwt({ role: 'service_role', ref: 'nvvncgshfjjlphfxjvxq' }) }));
   assert.doesNotThrow(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: 'sb_secret_abcdefghijklmnop' }));
+  assert.throws(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: 'sb_publishable_not-a-secret' }), /must be an sb_secret_/);
+  assert.throws(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: 'not-a-supabase-key' }), /must be an sb_secret_/);
+  assert.throws(() => checkConfig({ ...ENV, STAGING_SERVICE_ROLE_KEY: 'a.b.c' }), /not a valid service_role JWT/);
   assert.equal(makeRedactor([TOKEN])(`error with ${TOKEN} inside`), 'error with [redacted] inside');
 });
 
